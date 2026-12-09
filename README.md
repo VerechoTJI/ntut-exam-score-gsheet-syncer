@@ -287,6 +287,6 @@ git diff --check
 
 離線測試隔離憑證與網路／Google 試算表邊界。測試覆蓋率檢查要求所有正式程式模組的陳述與分支皆為 100%，也會檢查是否有漏測模組；舊版手動診斷 `test_db_parse.py` 不納入離線套件。原生 Google 試算表公式驗證使用可拋棄試算表與合成資料。
 
-設計與驗證紀錄：[架構決策紀錄](docs/decisions/001-sheet-setup-from-roster-and-exam-config.md)、[計畫](tasks/plan.md)、[任務紀錄](tasks/todo.md)。
+設計與驗證紀錄：[建表決策](docs/decisions/001-sheet-setup-from-roster-and-exam-config.md)、[實際識別碼對應決策](docs/decisions/002-actual-question-id-mapping.md)、[計畫](tasks/plan.md)、[任務紀錄](tasks/todo.md)。
 
 憑證相關維護流程：[首次建立 Google 服務帳戶](docs/ta-operation-guide.md#appendix-a)、[首次建立 Google Drive 登入授權應用程式憑證](docs/ta-operation-guide.md#appendix-b)、[維護與更新憑證](docs/ta-operation-guide.md#appendix-c)。
