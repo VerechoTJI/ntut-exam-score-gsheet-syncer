@@ -242,3 +242,23 @@ def test_case_status_fields_produce_identical_upload_values(monkeypatch, status_
     assert main.sync_once(config=config) == 0
     worksheet.batch_update.assert_called_once_with([
         {'range': 'D3', 'values': [[1]]}, {'range': 'E3', 'values': [[1]]}])
+
+
+
+def test_shared_student_backend_and_sheet_contract(monkeypatch):
+    from pathlib import Path
+    from workbook_plan import classroom_plan
+    contract = json.loads((Path(__file__).parent / 'fixtures' / 'actual-question-ids.fixture.json').read_text(encoding='utf-8'))
+    config = contract['config']
+    sheet = Mock()
+    sheet.get_all_values.return_value = [[str(v) for v in row] for row in classroom_plan(config, [{'student_id': 'synthetic-001'}])['rows']]
+    row = {'testId': 'synthetic-001', **contract['submission']}
+    monkeypatch.setattr(main, 'get_worksheet', lambda *args: sheet)
+    monkeypatch.setattr(main, 'fetch_scoreboard_rows', lambda: ([row], list(row)))
+    assert main.sync_once(config=config) == 0
+    updates = sheet.batch_update.call_args.args[0]
+    assert updates == [{'range': 'B3', 'values': [[contract['sheetValues'][0]]]}, {'range': 'E3', 'values': [[contract['sheetValues'][3]]]}]
+    from mapping import build_sheet_mapping, build_values_for_row
+    mapping, _, _, _, first, last = build_sheet_mapping(sheet)
+    normalized = normalize_rows([row], 'puzzleResults', config, question_mapping(config))[0]
+    assert build_values_for_row(normalized, 'puzzleResults', mapping, first, last) == contract['sheetValues']
