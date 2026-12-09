@@ -94,8 +94,14 @@ def normalize_rows(rows, column, config, positions):
 
 
 def validate_layout(mapping, config, positions):
-    actual = [(m['pidx'], m.get('sidx'), m['type']) for m in mapping
-              if m['type'] in ('subtask', 'rule')]
+    # Match the same upload range selected by build_sheet_mapping: after the
+    # student ID and before the first final-score column.
+    student = next((i for i, m in enumerate(mapping) if m['type'] == 'student_id'), -1)
+    actual = []
+    for entry in mapping[student + 1:]:
+        if entry['type'] == 'final':
+            break
+        actual.append((entry.get('pidx'), entry.get('sidx'), entry['type']))
     expected = []
     for question in puzzles(config):
         index = positions[question['id']]

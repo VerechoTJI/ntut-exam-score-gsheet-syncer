@@ -81,6 +81,11 @@ def sync_once(dry_run=False, sheet_url=None, config=None, question_map=None):
         data_start_col,
         last_data_col,
     ) = build_sheet_mapping(worksheet)
+    if sheet_student_idx is None:
+        print(
+            "Error: could not find 學號 column in sheet headers. Ensure a column is labeled 學號."
+        )
+        return 1
     validate_layout(mapping, config, positions)
 
     # Determine which puzzles are present on sheet
@@ -109,11 +114,6 @@ def sync_once(dry_run=False, sheet_url=None, config=None, question_map=None):
         header2.append("規則")
 
     # Read current scores as well as student ids for change detection.
-    if sheet_student_idx is None:
-        print(
-            "Error: could not find 學號 column in sheet headers. Ensure a column is labeled 學號."
-        )
-        return 1
 
     sheet_rows = worksheet.get_all_values()
 

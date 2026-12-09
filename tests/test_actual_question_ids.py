@@ -262,3 +262,50 @@ def test_shared_student_backend_and_sheet_contract(monkeypatch):
     mapping, _, _, _, first, last = build_sheet_mapping(sheet)
     normalized = normalize_rows([row], 'puzzleResults', config, question_mapping(config))[0]
     assert build_values_for_row(normalized, 'puzzleResults', mapping, first, last) == contract['sheetValues']
+
+
+
+def test_non_grade_columns_outside_upload_range_do_not_block_sync(monkeypatch, capsys):
+    config = config_with_ids('Q2', 'Q1')
+    worksheet = Mock()
+    worksheet.get_all_values.return_value = [
+        ['序號', '學號', '1', '', '2', '', '最後成績', '備註'],
+        ['', '', '1', '規則', '1', '規則', '', ''],
+        ['keep-number', 's1', '', '', '', '', '=SUM(C3:F3)', 'keep-note']]
+    row = {'testId': 's1', 'puzzleResults': {'Q2': result('AC'), 'Q1': result('AC')}}
+    monkeypatch.setattr(main, 'get_worksheet', lambda *args: worksheet)
+    monkeypatch.setattr(main, 'fetch_scoreboard_rows', lambda: ([row], list(row)))
+    assert main.sync_once(config=config, dry_run=True) == 0
+    worksheet.batch_update.assert_not_called()
+    preview = capsys.readouterr().out
+    assert main.sync_once(config=config) == 0
+    updates = [{'range': f'{col}3', 'values': [[1]]} for col in 'CDEF']
+    worksheet.batch_update.assert_called_once_with(updates)
+    assert all(f"Dry-run: would update {u['range']} to 1" in preview for u in updates)
+
+
+def test_unknown_column_inside_grade_range_still_blocks_every_write(monkeypatch):
+    config = config_with_ids('Q2', 'Q1')
+    worksheet = Mock()
+    worksheet.get_all_values.return_value = [
+        ['學號', 'metadata', '1', '', '2', ''], ['', '', '1', '規則', '1', '規則'],
+        ['s1', 'preserve', '', '', '', '']]
+    row = {'testId': 's1', 'puzzleResults': {'Q2': result('AC'), 'Q1': result('AC')}}
+    monkeypatch.setattr(main, 'get_worksheet', lambda *args: worksheet)
+    monkeypatch.setattr(main, 'fetch_scoreboard_rows', lambda: ([row], list(row)))
+    with pytest.raises(ValueError, match='layout'):
+        main.sync_once(config=config)
+    worksheet.batch_update.assert_not_called()
+
+
+
+def test_missing_student_header_is_reported_before_generic_layout_error(monkeypatch, capsys):
+    worksheet = Mock()
+    worksheet.get_all_values.return_value = [
+        ['renamed-header', '1', '', '2', ''], ['', '1', '規則', '1', '規則'], ['s1', '', '', '', '']]
+    row = {'testId': 's1', 'puzzleResults': {'Q2': result('AC'), 'Q1': result('AC')}}
+    monkeypatch.setattr(main, 'get_worksheet', lambda *args: worksheet)
+    monkeypatch.setattr(main, 'fetch_scoreboard_rows', lambda: ([row], list(row)))
+    assert main.sync_once(config=config_with_ids('Q2', 'Q1')) == 1
+    assert 'could not find 學號 column' in capsys.readouterr().out
+    worksheet.batch_update.assert_not_called()
