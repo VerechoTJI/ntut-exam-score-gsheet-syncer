@@ -14,7 +14,7 @@ def config():
                      'subtasks': [{'title': 'One', 'score': 10, 'visible': [], 'hidden': []}]}]}]}
 
 
-def test_config_and_ordered_alias_mapping(tmp_path, config):
+def test_config_and_ordered_actual_id_mapping(tmp_path, config):
     path = tmp_path / 'config.json'
     path.write_text(json.dumps(config))
     loaded = load_config(path)
@@ -25,7 +25,7 @@ def test_config_and_ordered_alias_mapping(tmp_path, config):
     rows = [{'testId': 's1', 'puzzleResults': {'custom-a': puzzle, 'custom-b': puzzle}}]
     converted = normalize_rows(rows, 'puzzleResults', loaded, positions)
     assert list(converted[0]['puzzleResults']) == ['1', '0']
-    rows[0]['puzzleResults'] = json.dumps({'Q1': puzzle, 'Q2': puzzle})
+    rows[0]['puzzleResults'] = json.dumps({'custom-b': puzzle, 'custom-a': puzzle})
     assert list(normalize_rows(rows, 'puzzleResults', loaded, positions)[0]['puzzleResults']) == ['0', '1']
     validate_layout([{'type': 'student_id'}, {'type': 'subtask', 'pidx': 0, 'sidx': 0},
                      {'type': 'rule', 'pidx': 0}, {'type': 'subtask', 'pidx': 1, 'sidx': 0},
@@ -71,11 +71,11 @@ def test_invalid_result_mapping(results, config):
         normalize_rows([{'p': results}], 'p', config, question_mapping(config))
 
 
-def test_zero_based_and_list_payloads(config):
+def test_position_keys_and_list_payloads_are_rejected(config):
     question = {'subtasks': [{}]}
     for raw in ([question, question], {'0': question, '1': question}):
-        assert normalize_rows([{'p': raw}], 'p', config, question_mapping(config))[0]['p'] == {
-            '0': question, '1': question}
+        with pytest.raises(ValueError):
+            normalize_rows([{'p': raw}], 'p', config, question_mapping(config))
     with pytest.raises(ValueError):
         normalize_rows([{'p': '42'}], 'p', config, question_mapping(config))
 
@@ -113,8 +113,7 @@ def test_sync_and_cli_config_mapping(monkeypatch, tmp_path, config):
     assert main.cli(['--question-map', str(mapping)]) == 1
     monkeypatch.setattr(main, 'fetch_scoreboard_rows', lambda: (
         [{'testId': 's1', 'puzzleAmount': 2}], ['testId', 'puzzleAmount']))
-    with pytest.raises(ValueError, match='requires puzzleResults'):
-        main.sync_once(config=config)
+    assert main.sync_once(config=config) == 1
 
 
 @pytest.mark.parametrize('change', [

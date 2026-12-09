@@ -102,8 +102,6 @@ def build_values_for_row(r, puzzle_col_name, mapping, data_start_col, last_data_
             p_entry = None
             if isinstance(puzzles, dict):
                 p_entry = puzzles.get(str(pidx)) or puzzles.get(pidx)
-            elif isinstance(puzzles, list) and pidx < len(puzzles):
-                p_entry = puzzles[pidx]
 
             if not p_entry:
                 values.append("")
@@ -134,8 +132,6 @@ def build_values_for_row(r, puzzle_col_name, mapping, data_start_col, last_data_
             p_entry = None
             if isinstance(puzzles, dict):
                 p_entry = puzzles.get(str(pidx)) or puzzles.get(pidx)
-            elif isinstance(puzzles, list) and pidx < len(puzzles):
-                p_entry = puzzles[pidx]
 
             rules = (
                 p_entry.get("specialRuleResults") if isinstance(p_entry, dict) else []

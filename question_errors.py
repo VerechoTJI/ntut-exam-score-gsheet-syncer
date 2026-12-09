@@ -25,8 +25,6 @@ def errored_questions(raw):
     values = parse_puzzle_results(raw)
     if isinstance(values, dict):
         entries = values.items()
-    elif isinstance(values, list):
-        entries = enumerate(values)
     else:
         return {}
     return {str(key): reason for key, question in entries

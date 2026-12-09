@@ -3,7 +3,6 @@ import json
 import math
 from pathlib import Path
 
-from utils import parse_puzzle_results
 from question_errors import error_reason
 
 
@@ -70,25 +69,19 @@ def normalize_rows(rows, column, config, positions):
     ordered = puzzles(config)
     output = []
     for row in rows:
-        source = parse_puzzle_results(row.get(column), normalize=False)
-        require(isinstance(source, (dict, list)), 'Question results must be an object or array')
-        entries = source.items() if isinstance(source, dict) else enumerate(source)
+        source = row.get(column)
+        if isinstance(source, str):
+            try:
+                source = json.loads(source)
+            except json.JSONDecodeError as error:
+                raise ValueError('Question results must be a valid JSON object') from error
+        require(isinstance(source, dict), 'Question results must be an object keyed by configured IDs')
+        entries = source.items()
         mapped = {}
         for key, value in entries:
             text = str(key)
-            candidates = set()
-            if text in positions:
-                candidates.add(positions[text])
-            if text.startswith('Q') and text[1:].isdigit():
-                index = int(text[1:]) - 1
-                require(0 <= index < len(ordered), f'Unknown question {text}')
-                candidates.add(positions[ordered[index]['id']])
-            elif text.isdigit():
-                index = int(text)
-                require(0 <= index < len(ordered), f'Unknown question {text}')
-                candidates.add(positions[ordered[index]['id']])
-            require(len(candidates) == 1, f'Unknown or ambiguous question {text}')
-            destination = str(candidates.pop())
+            require(text in positions, f'Unknown question {text}')
+            destination = str(positions[text])
             require(destination not in mapped, f'Duplicate question aliases for {text}')
             if not error_reason(value):
                 require(isinstance(value, dict) and isinstance(value.get('subtasks'), list),
@@ -101,8 +94,14 @@ def normalize_rows(rows, column, config, positions):
 
 
 def validate_layout(mapping, config, positions):
-    actual = [(m['pidx'], m.get('sidx'), m['type']) for m in mapping
-              if m['type'] in ('subtask', 'rule')]
+    # Match the same upload range selected by build_sheet_mapping: after the
+    # student ID and before the first final-score column.
+    student = next((i for i, m in enumerate(mapping) if m['type'] == 'student_id'), -1)
+    actual = []
+    for entry in mapping[student + 1:]:
+        if entry['type'] == 'final':
+            break
+        actual.append((entry.get('pidx'), entry.get('sidx'), entry['type']))
     expected = []
     for question in puzzles(config):
         index = positions[question['id']]
