@@ -12,11 +12,12 @@ import main
 import mapping
 import sheets
 import utils
+from sync_fixtures import score_config
 
 
 @pytest.mark.parametrize('raw,expected', [
     (None, {}), ([], []), ((1,), (1,)), (12, {}), ('not-json', {}),
-    ('[1]', [1]), ({'Q1': {}, 'bad': {}, 'Qbad': {}}, {'0': {}, 'bad': {}, 'Qbad': {}}),
+    ('[1]', [1]), ({'Q1': {}, 'bad': {}, 'Qbad': {}}, {'Q1': {}, 'bad': {}, 'Qbad': {}}),
 ])
 def test_parser_inputs(raw, expected):
     assert utils.parse_puzzle_results(raw) == expected
@@ -60,7 +61,7 @@ def test_header_validation_and_grouping():
     ({'0': {'subtasks': [42]}}, ['', 1]),
     ({'0': {'subtasks': [['AC']]}}, [1, 1]),
     ({'0': 42}, ['', '']), ([], ['', '']),
-    ([{'subtasks': [], 'specialRuleResults': [{'passed': False}]}], ['', '']),
+    ({'0': {'subtasks': [], 'specialRuleResults': [{'passed': False}]}}, ['', '']),
     (12, ['', '']),
 ])
 def test_row_shapes(puzzles, expected):
@@ -80,7 +81,7 @@ def test_malformed_rule_reports_failure():
         def get(self, *args):
             raise ValueError('invalid rule')
     cols = [{'type': 'rule', 'pidx': 0}]
-    row = {'p': [{'specialRuleResults': [BrokenRule()]}]}
+    row = {'p': {'0': {'specialRuleResults': [BrokenRule()]}}}
     assert mapping.build_values_for_row(row, 'p', cols, 0, 0) == ['']
 
 
@@ -136,66 +137,95 @@ def configure_sync(monkeypatch, rows, sheet_rows=None, columns=None):
     return ws
 
 
-@pytest.mark.parametrize('row,code', [
-    ({'testId': 's1'}, 1), ({'puzzleResults': []}, 1),
-    ({'testId': 's1', 'puzzleResults': {}}, 1),
-    ({'testId': 's1', 'puzzleResults': '42'}, 1),
-    ({'testId': 's1', 'puzzleAmount': 'bad'}, 1),
-    ({'testId': 's1', 'puzzleAmount': 1}, 0),
-    ({'testId': 's1', 'puzzleResults': {'bad': {}, '0': {'subtasks': []}}}, 0),
-    ({'testId': 's1', 'puzzleResults': {'0': 42}}, 0),
-    ({'testId': 's1', 'puzzleResults': {'0': {'subtask': 42}}}, 0),
-    ({'testId': 's1', 'puzzleResults': [42]}, 0),
-    ({'testId': '', 'puzzleResults': [{'subtasks': []}]}, 0),
+@pytest.mark.parametrize('row', [
+    {'testId': 's1'}, {'puzzleResults': {}},
+    {'testId': 's1', 'puzzleAmount': 'bad'},
+    {'testId': 's1', 'puzzleAmount': 1},
 ])
-def test_sync_validation_paths(monkeypatch, row, code):
+def test_sync_rejects_missing_required_columns(monkeypatch, row):
     configure_sync(monkeypatch, [row])
-    assert main.sync_once() == code
+    assert main.sync_once(config=score_config()) == 1
+
+
+@pytest.mark.parametrize('payload', [
+    '42', {'bad': {'subtasks': []}}, {'0': {'subtasks': []}},
+    {'Q1': 42}, {'Q1': {'subtask': 42}}, [42],
+])
+def test_sync_rejects_invalid_results_before_any_write(monkeypatch, payload):
+    ws = configure_sync(monkeypatch, [{'testId': 's1', 'puzzleResults': payload}])
+    with pytest.raises(ValueError):
+        main.sync_once(config=score_config())
+    ws.batch_update.assert_not_called()
+
+
+@pytest.mark.parametrize('row', [
+    {'testId': 's1', 'puzzleResults': {}},
+    {'testId': '', 'puzzleResults': {'Q1': {'subtasks': [['AC']]}}},
+])
+def test_sync_handles_unjudged_and_unidentified_rows(monkeypatch, row):
+    ws = configure_sync(monkeypatch, [row])
+    assert main.sync_once(config=score_config()) == 0
+    ws.batch_update.assert_not_called()
 
 
 def test_sync_empty_api(monkeypatch):
     configure_sync(monkeypatch, [], columns=[])
-    assert main.sync_once() == 1
+    assert main.sync_once(config=score_config()) == 1
 
 
 def test_sync_missing_student_header(monkeypatch):
-    configure_sync(monkeypatch, [{'testId': 's1', 'puzzleResults': [{}]}], [['1'], ['1']])
-    assert main.sync_once() == 1
+    ws = configure_sync(monkeypatch, [{'testId': 's1', 'puzzleResults': {'Q1': {'subtasks': [['AC']]}}}],
+                        [['1', ''], ['1', '規則']])
+    assert main.sync_once(config=score_config()) == 1
+    ws.batch_update.assert_not_called()
 
 
-def test_sync_missing_sheet_question_and_batch_failure(monkeypatch, capsys):
-    row = {'testId': 's1', 'puzzleResults': [
-        {'subtasks': [['AC']]}, {'subtasks': [['AC']]},
-    ]}
+def test_sync_sheet_layout_mismatch_stops_before_any_write(monkeypatch):
+    row = {'testId': 's1', 'puzzleResults': {
+        'Q1': {'subtasks': [['AC']]}, 'Q2': {'subtasks': [['AC']]},
+    }}
+    ws = configure_sync(monkeypatch, [row])
+    with pytest.raises(ValueError, match='layout'):
+        main.sync_once(config=score_config('Q1', 'Q2'))
+    ws.batch_update.assert_not_called()
+
+
+def test_sync_reports_batch_failure(monkeypatch, capsys):
+    row = {'testId': 's1', 'puzzleResults': {'Q1': {'subtasks': [['AC']]}}}
     ws = configure_sync(monkeypatch, [row])
     ws.batch_update.side_effect = RuntimeError('permission denied')
-    assert main.sync_once() == 1
+    assert main.sync_once(config=score_config()) == 1
     assert 'permission denied' in capsys.readouterr().out
     ws.batch_update.assert_called_once()
 
 
 def test_sync_short_rows(monkeypatch):
-    row = {'testId': 's1', 'puzzleResults': [{'subtasks': [['AC']]}]}
-    configure_sync(monkeypatch, [row], [['name', '學號', '1'], ['', '', '1'], [], ['only-name']])
-    assert main.sync_once() == 0
+    row = {'testId': 's1', 'puzzleResults': {'Q1': {'subtasks': [['AC']]}}}
+    ws = configure_sync(monkeypatch, [row], [['學號', '1', ''], ['', '1', '規則'], [], ['']])
+    assert main.sync_once(config=score_config()) == 0
+    ws.batch_update.assert_not_called()
 
 
 @pytest.mark.parametrize('interval', [None, '', '0', '-1', 'invalid', '0.01'])
-def test_cli_modes(monkeypatch, interval, capsys):
+def test_cli_modes(monkeypatch, interval, capsys, tmp_path):
     import dotenv
     import time
     monkeypatch.setattr(dotenv, 'load_dotenv', lambda: None)
     if interval is not None:
         monkeypatch.setenv('INTERVAL', interval)
-    monkeypatch.setattr('sys.argv', ['main.py', '--dry-run'])
+    path = tmp_path / 'config.json'
+    path.write_text(json.dumps(score_config()), encoding='utf-8')
+    monkeypatch.setattr('sys.argv', ['main.py', '--dry-run', '--config', str(path)])
     ws = Mock()
-    ws.get_all_values.return_value = [['學號', '1'], ['', '1'], ['s1', '']]
+    ws.get_all_values.return_value = [['學號', '1', ''], ['', '1', '規則'], ['s1', '', '']]
     monkeypatch.setattr(sheets, 'get_worksheet', lambda *a: ws)
-    row = {'testId': 's1', 'puzzleResults': [{'subtasks': [['AC']]}]}
+    row = {'testId': 's1', 'puzzleResults': {'Q1': {'subtasks': [['AC']]}}}
     monkeypatch.setattr(db, 'fetch_scoreboard_rows', lambda: ([row], list(row)))
-    monkeypatch.setattr(time, 'sleep', Mock(side_effect=KeyboardInterrupt))
+    sleep = Mock(side_effect=AssertionError('dry-run must not sleep'))
+    monkeypatch.setattr(time, 'sleep', sleep)
     with pytest.raises(SystemExit) as error:
         runpy.run_path(str(Path(main.__file__)), run_name='__main__')
     assert error.value.code == 0
     assert 'Dry-run:' in capsys.readouterr().out
     ws.batch_update.assert_not_called()
+    sleep.assert_not_called()

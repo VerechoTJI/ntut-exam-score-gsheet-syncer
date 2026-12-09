@@ -9,6 +9,7 @@ import pytest
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
 import main
+from sync_fixtures import score_config
 from main import (
     parse_puzzle_results,
     is_test_passed,
@@ -18,16 +19,16 @@ from main import (
 
 
 def test_parse_puzzle_results_json():
-    s = json.dumps([{"subtasks": [["AC"]]}])
+    s = json.dumps({'Q1': {"subtasks": [["AC"]]}})
     parsed = parse_puzzle_results(s)
-    assert isinstance(parsed, list)
-    assert parsed[0]["subtasks"][0][0] == "AC"
+    assert isinstance(parsed, dict)
+    assert parsed['Q1']["subtasks"][0][0] == "AC"
 
 
 def test_parse_puzzle_results_literal():
-    s = "[{'subtasks': [['AC']]}]"
+    s = "{'Q1': {'subtasks': [['AC']]}}"
     parsed = parse_puzzle_results(s)
-    assert isinstance(parsed, list)
+    assert parsed == {'Q1': {'subtasks': [['AC']]}}
 
 
 def test_is_test_passed():
@@ -51,7 +52,7 @@ def test_build_values_for_row_basic():
     # one puzzle, one subtask that passes, and rule that passes
     r = {
         puzzle_col_name: json.dumps(
-            [{"subtasks": [["AC"]], "specialRuleResults": [{"passed": True}]}]
+            {'0': {"subtasks": [["AC"]], "specialRuleResults": [{"passed": True}]}}
         )
     }
     mapping = [
@@ -67,7 +68,7 @@ def test_build_values_for_row_empty():
     puzzle_col_name = "puzzle_results"
     r = {
         puzzle_col_name: json.dumps(
-            [{"subtasks": [["WA"]], "specialRuleResults": [{"passed": False}]}]
+            {'0': {"subtasks": [["WA"]], "specialRuleResults": [{"passed": False}]}}
         )
     }
     mapping = [
@@ -105,17 +106,17 @@ def test_sync_only_changed_cells(monkeypatch, current, passed, expected):
     ]
     worksheet = Mock()
     worksheet.get_all_values.return_value = sheet_rows
-    row = {"student_id": "s001", "puzzle_results": [{
+    row = {"student_id": "s001", "puzzle_results": {'Q1': {
         "subtasks": [["AC" if passed else "WA"]],
         "specialRuleResults": [{"passed": passed}],
-    }]}
+    }}}
     monkeypatch.setattr(main, "load_dotenv", lambda: None)
     monkeypatch.setattr(main, "get_worksheet", lambda *args: worksheet)
     monkeypatch.setattr(main, "fetch_scoreboard_rows", lambda: (
         [row], ["student_id", "puzzle_results"],
     ))
 
-    assert main.sync_once() == 0
+    assert main.sync_once(config=score_config()) == 0
     if expected:
         worksheet.batch_update.assert_called_once_with(expected)
     else:
@@ -124,9 +125,9 @@ def test_sync_only_changed_cells(monkeypatch, current, passed, expected):
     # The next run reads the newly written values and must skip the write.
     sheet_rows[2] = ["s001", "1" if passed else "", "1" if passed else "", "=SUM(B3:C3)"]
     worksheet.batch_update.reset_mock()
-    assert main.sync_once() == 0
+    assert main.sync_once(config=score_config()) == 0
     worksheet.batch_update.assert_not_called()
 
     sheet_rows[2] = ["s001", "" if passed else "1", "1"]
-    assert main.sync_once(dry_run=True) == 0
+    assert main.sync_once(dry_run=True, config=score_config()) == 0
     worksheet.batch_update.assert_not_called()

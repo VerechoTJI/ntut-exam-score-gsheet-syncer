@@ -324,7 +324,7 @@ Bash：
 uv run python main.py --config "exam-config.json" --dry-run
 ```
 
-本節的 `.env` 已設定 `BACKUP_FOLDER`，所以預覽會完成一輪後結束。檢查 `Dry-run: would update` 列出的格子與值，並留意學生／題目的警告。`Rows updated: 0` 是預覽實際寫入數，預計變更請看前面的逐格輸出。備份預覽只列出計畫；實際下載與上傳權限在下一步持續執行時確認。
+預覽會完成一輪後結束，`INTERVAL` 與 `BACKUP_INTERVAL` 在正式持續執行時使用。檢查 `Dry-run: would update` 列出的格子與值，並留意學生／題目的警告。`Rows updated: 0` 是預覽實際寫入數，預計變更請看前面的逐格輸出。備份預覽只列出計畫；實際下載與上傳權限在下一步持續執行時確認。
 
 ### 6.3 持續執行並驗收
 
@@ -380,7 +380,7 @@ Bash：
 uv run python main.py --config "exam-config.json" --dry-run
 ```
 
-只同步模式下，預覽模式也會依 `INTERVAL=60` 持續預覽。檢查 `Dry-run: would update` 的格子、題目對應與警告，確認後按 Ctrl+C，等終端機提示字元回來，再執行下一步。
+預覽完成一輪後退出。檢查 `Dry-run: would update` 的格子、題目對應與警告，確認後執行下一步。
 
 ### 7.3 持續同步
 
@@ -549,7 +549,7 @@ uv run python main.py --backup-only
 | Google Drive 備份目錄拒絕存取 | 確認 `BACKUP_FOLDER` 指向本次既有備份目錄，並確認登入的是助教的學校 Google 帳號；仍失敗時交由維護考試系統的同學處理 | 指定目錄出現新備份 |
 | SQLite 驗證或上傳驗證失敗 | 保留錯誤原因，檢查後端快照與雲端檔案，交由維護考試系統的同學處理後再備份 | 新一輪驗證並上傳成功 |
 | `No rows needed updating` | 抽查後端是否有新結果、是否選對教室，以及 Google 試算表是否已相同 | 已知學生的旗標與結果一致 |
-| 只同步模式的 `--dry-run` 持續輸出 | 依第 7.2 節檢查預覽，確認後按 Ctrl+C 回到終端機 | 啟動第 7.3 節的持續同步，核對實際更新 |
+| 預覽顯示未知題目識別碼或無效結果資料 | 確認學生端、後端與同步程式均使用本次配對版本及相同考試設定檔 | 修正資料來源後，重新預覽通過再啟動持續同步 |
 
 <a id="appendix-a"></a>
 

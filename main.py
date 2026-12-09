@@ -24,6 +24,9 @@ from exam_config import number
 
 
 def sync_once(dry_run=False, sheet_url=None, config=None, question_map=None):
+    if config is None:
+        raise ValueError('Score sync requires --config with the full exam configuration')
+    positions = question_mapping(config, question_map)
     load_dotenv()
     # timestamp for this run (UTC ISO)
     ts = datetime.datetime.now().replace(microsecond=0).isoformat() + "Z"
@@ -52,16 +55,11 @@ def sync_once(dry_run=False, sheet_url=None, config=None, question_map=None):
         if selected_cols
         else None
     )
-    db_puzzle_amount_col = (
-        pick_column(selected_cols, ["puzzle_amount", "puzzles_amount", "puzzleAmount"])
-        if selected_cols
-        else None
-    )
 
     if not db_student_col:
         db_missing_required.append("student id (student_ID or student_id)")
-    if not (puzzle_col_name or db_puzzle_amount_col):
-        db_missing_required.append("puzzle_results (serialized) or puzzle_amount (int)")
+    if not puzzle_col_name:
+        db_missing_required.append("puzzleResults")
 
     if db_missing_required:
         print("\nDatabase columns check:")
@@ -70,64 +68,10 @@ def sync_once(dry_run=False, sheet_url=None, config=None, question_map=None):
             print(f"    - {m}")
         return 1
 
-    positions = None
-    if config is not None:
-        positions = question_mapping(config, question_map)
-        if not puzzle_col_name:
-            raise ValueError('Config mapping requires puzzleResults')
-        row_dicts = normalize_rows(row_dicts, puzzle_col_name, config, positions)
-
-    # compute puzzle indices and max subtasks
-    puzzle_indices = set()
-    max_subtasks = {}
-    for r in row_dicts:
-        raw = r.get(puzzle_col_name) if puzzle_col_name else None
-        puzzles = parse_puzzle_results(raw)
-        if isinstance(puzzles, dict):
-            keys = []
-            try:
-                keys = [int(k) for k in puzzles.keys()]
-            except Exception:
-                keys = [k for k in puzzles.keys()]
-            for k in keys:
-                try:
-                    idx = int(k)
-                except Exception:
-                    continue
-                puzzle_indices.add(idx)
-                p = puzzles.get(str(k)) or puzzles.get(k) or {}
-                subt = []
-                if isinstance(p, dict):
-                    subt = p.get("subtasks") or p.get("subtask") or []
-                if isinstance(subt, list):
-                    max_subtasks[idx] = max(max_subtasks.get(idx, 0), len(subt))
-        elif isinstance(puzzles, list):
-            for idx, p in enumerate(puzzles):
-                puzzle_indices.add(idx)
-                subt = p.get("subtasks") if isinstance(p, dict) else []
-                if isinstance(subt, list):
-                    max_subtasks[idx] = max(max_subtasks.get(idx, 0), len(subt))
-
-    if not puzzle_indices:
-        amt_col = (
-            pick_column(selected_cols, ["puzzle_amount", "puzzles_amount", "puzzleAmount"])
-            if selected_cols
-            else None
-        )
-        if amt_col:
-            try:
-                max_amt = max(int((r.get(amt_col) or 0)) for r in row_dicts)
-                puzzle_indices = set(range(max_amt))
-            except Exception:
-                print(f"Error: could not parse integer counts from column '{amt_col}'.")
-                return 1
-        else:
-            print(
-                "Error: could not find 'puzzle_results' column nor 'puzzle_amount' in the DB table."
-            )
-            return 1
-
-    sorted_puzzles = sorted(puzzle_indices)
+    row_dicts = normalize_rows(row_dicts, puzzle_col_name, config, positions)
+    sorted_puzzles = sorted(positions.values())
+    max_subtasks = {positions[q['id']]: len(q['subtasks'])
+                    for section in config['sections'] for q in section['puzzles']}
 
     (
         mapping,
@@ -137,8 +81,7 @@ def sync_once(dry_run=False, sheet_url=None, config=None, question_map=None):
         data_start_col,
         last_data_col,
     ) = build_sheet_mapping(worksheet)
-    if config is not None:
-        validate_layout(mapping, config, positions)
+    validate_layout(mapping, config, positions)
 
     # Determine which puzzles are present on sheet
     sheet_puzzle_idxs = set()
@@ -152,12 +95,6 @@ def sync_once(dry_run=False, sheet_url=None, config=None, question_map=None):
                 )
 
     final_puzzles = [p for p in sorted_puzzles if p in sheet_puzzle_idxs]
-    missing_on_sheet = [p for p in sorted_puzzles if p not in sheet_puzzle_idxs]
-    if missing_on_sheet:
-        print(
-            "Warning: these puzzles exist in DB but not on sheet and will be skipped:"
-        )
-        print("  ", ", ".join(str(p + 1) for p in missing_on_sheet))
 
     header1 = ["學號"]
     header2 = [""]
@@ -292,6 +229,8 @@ def cli(argv=None):
             user_credentials(args.oauth_token, args.oauth_client, interactive=True)
             print('Google Drive authorization saved locally. Scheduled backups can now run unattended.')
             return 0
+        if not args.backup_only and not args.config:
+            raise ValueError('Score sync requires --config with the full exam configuration')
         options = {'dry_run': args.dry_run}
         if args.sheet_url:
             options['sheet_url'] = args.sheet_url
@@ -331,7 +270,7 @@ def cli(argv=None):
                                              dry_run=args.dry_run), 0 if args.dry_run else backup_interval))
             return run_jobs(jobs)
 
-        if interval and interval > 0:
+        if interval and interval > 0 and not args.dry_run:
             print(
                 f"Starting periodic sync: interval={interval} seconds (Ctrl-C to stop)"
             )

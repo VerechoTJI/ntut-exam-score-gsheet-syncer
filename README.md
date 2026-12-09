@@ -232,8 +232,9 @@ uv run python main.py --config "exam-config.json"
 
 ## 同步與計分行為
 
-- 建表與同步使用同一份 `--config`。題號依 `sections[].puzzles[]` 的設定順序排列，子題也保持設定順序；同時支援實際題目識別碼與學生端 `Q1...Qn`。助教的預覽與同步流程統一指定本次 `exam-config.json`。
-- 可用 `--question-map mapping.json` 覆蓋題目對應，但仍須提供 `--config`。設定檔案以實際識別碼對應從 1 起算的工作表題號，例如 `{"custom-question-b": 2, "custom-question-a": 1}`。未知識別碼、重複目的地、歧義或考試設定檔／分頁結構不符會在寫入前停止。
+- 建表與同步使用同一份 `--config`。題號依 `sections[].puzzles[]` 的設定順序排列，子題也保持設定順序；收到的結果只依設定檔中的實際題目識別碼查表，再對應工作表題號。例如識別碼 `Q8` 排在第二題時，會寫入工作表的第 2 題。助教的預覽與同步流程統一指定本次 `exam-config.json`。
+- 可用 `--question-map mapping.json` 覆蓋題目對應，但仍須提供 `--config`。設定檔案以實際識別碼對應從 1 起算的工作表題號，例如 `{"custom-question-b": 2, "custom-question-a": 1}`。未知識別碼、重複目的地、無效結果資料或考試設定檔／分頁結構不符會在寫入前停止。
+- 一般分數同步須指定 `--config`；Google Drive 登入授權與 `--backup-only` 維持各自的設定需求。題目順序、子題或配分變更後，重新建立試算表，或明確設定欄位對應並核對公式。
 - 只上傳有變化的儲存格。一般答錯會清除舊的通過旗標；沒有規則結果的已存在題目採不扣分。後端有、名冊沒有的學生會警告並跳過。
 - `SE`、`CTLE`、`ABORTED`、系統歸因及 `ruleId: "__engine_error__"` 會跳過該學生的該題、保留原資料並印出原因；其他題目與學生繼續同步。規則引擎錯誤優先顯示具體 `reason`。
 - `Combined` 依學號加總三個教室的結果，不依賴列的位置，也不把重複結果壓成 1。大於 1 的值保留並標色，供檢查重複應試或輸入錯誤。
@@ -250,7 +251,7 @@ uv run python main.py --config "exam-config.json"
 
 錯誤會顯示網路請求／服務端／傳輸層的可用原因並遮蔽權杖；重試用盡、Google 請求失敗或備份無法驗證時，包含常駐模式在內都會以非零狀態停止。Google 帳號授權過期／撤銷時重新執行第 1 步登入；權限錯誤時確認檔案位於共享根目錄內，再由維護考試系統的同學處理。
 
-若只想單獨執行週期備份，先用 `--backup-only --dry-run` 預覽，再使用下列指令持續執行；資料夾與正數間隔採 `.env` 設定。只需分數同步時，將 `.env` 的 `BACKUP_FOLDER` 留空、`INTERVAL=60`，同步指令保留 `--config "exam-config.json"`。此模式的預覽也會持續輪詢，檢查後按 Ctrl+C，再啟動正式同步。
+若只想單獨執行週期備份，先用 `--backup-only --dry-run` 預覽，再使用下列指令持續執行；資料夾與正數間隔採 `.env` 設定。只需分數同步時，將 `.env` 的 `BACKUP_FOLDER` 留空、`INTERVAL=60`，同步指令保留 `--config "exam-config.json"`。所有模式的 `--dry-run` 都完成一輪後退出，檢查後再啟動正式同步。
 
 PowerShell：
 

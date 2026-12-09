@@ -62,15 +62,19 @@ def test_nonjson_http_error_has_status():
     assert 'HTTP 502' in retry.describe(error)
 
 
-def test_cli_stops_periodic_run_and_reports_exceptions(monkeypatch, capsys):
+def test_cli_stops_periodic_run_and_reports_exceptions(monkeypatch, capsys, tmp_path):
+    import json
     import main
+    from sync_fixtures import score_config
+    path = tmp_path / 'config.json'
+    path.write_text(json.dumps(score_config()), encoding='utf-8')
     monkeypatch.setenv('INTERVAL', '5')
     operation = Mock(return_value=1)
     monkeypatch.setattr(main, 'sync_once', operation)
-    assert main.cli([]) == 1
+    assert main.cli(['--config', str(path)]) == 1
     operation.assert_called_once()
     monkeypatch.setattr(main, 'sync_once', Mock(side_effect=RuntimeError('credentials missing')))
-    assert main.cli([]) == 1
+    assert main.cli(['--config', str(path)]) == 1
     assert 'RuntimeError: credentials missing' in capsys.readouterr().out
 
 

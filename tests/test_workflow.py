@@ -2,6 +2,7 @@
 from unittest.mock import Mock
 
 import main
+from sync_fixtures import score_config
 from workbook_plan import classroom_plan
 from test_workbook_plan import example_config, example_roster
 
@@ -47,9 +48,9 @@ def test_setup_rows_sync_and_error_recovery(monkeypatch, capsys):
 def test_unknown_students_warn_and_dry_run_preserves_sheet(monkeypatch, capsys):
     worksheet = Mock()
     worksheet.get_all_values.return_value = [['學號','1',''],['','1','規則'],['known','','']]
-    row = {'testId':'unknown','puzzleResults':[{'subtasks':[['AC']]}]}
+    row = {'testId':'unknown','puzzleResults':{'Q1': {'subtasks':[['AC']]}}}
     monkeypatch.setattr(main,'get_worksheet',lambda *a:worksheet)
     monkeypatch.setattr(main,'fetch_scoreboard_rows',lambda:([row],list(row)))
-    assert main.sync_once(dry_run=True)==0
+    assert main.sync_once(dry_run=True, config=score_config())==0
     worksheet.batch_update.assert_not_called()
     assert 'unknown' in capsys.readouterr().out

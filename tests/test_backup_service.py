@@ -60,8 +60,12 @@ def test_backup_preview_needs_no_credentials(monkeypatch):
     credentials.assert_not_called()
 
 
-def test_backup_cli_and_authorize_modes(monkeypatch):
+def test_backup_cli_and_authorize_modes(monkeypatch, tmp_path):
+    import json
     import main
+    from sync_fixtures import score_config
+    path = tmp_path / 'config.json'
+    path.write_text(json.dumps(score_config()), encoding='utf-8')
     authorize=Mock()
     monkeypatch.setattr(main,'user_credentials',authorize)
     assert main.cli(['--authorize-drive','--oauth-client','client.json'])==0
@@ -77,7 +81,7 @@ def test_backup_cli_and_authorize_modes(monkeypatch):
     assert main.cli(['--backup-only','--backup-folder','folder123','--classroom','1222','--backup-interval','-1'])==1
     score=Mock(return_value=0)
     monkeypatch.setattr(main,'sync_once',score)
-    assert main.cli(['--backup-folder','folder123','--classroom','1222','--dry-run'])==0
+    assert main.cli(['--backup-folder','folder123','--classroom','1222','--dry-run', '--config', str(path)])==0
     score.assert_called_once()
 
 
@@ -101,21 +105,30 @@ def test_complete_backup_pipeline_with_real_binary_validation(monkeypatch,tmp_pa
     assert len(posted)==1 and data in posted[0]
 
 
-def test_cli_uses_300_second_backup_default_independently(monkeypatch):
+def test_cli_uses_300_second_backup_default_independently(monkeypatch, tmp_path):
+    import json
     import main
+    from sync_fixtures import score_config
+    path = tmp_path / 'config.json'
+    path.write_text(json.dumps(score_config()), encoding='utf-8')
     monkeypatch.setenv('INTERVAL','60')
     monkeypatch.setenv('SHEET_TITLE','1222')
     jobs=Mock(return_value=0)
     monkeypatch.setattr(main,'run_jobs',jobs)
-    assert main.cli(['--backup-folder','folder123'])==0
+    assert main.cli(['--backup-folder','folder123', '--config', str(path)])==0
     assert [interval for callback,interval in jobs.call_args.args[0]]==[60,300]
 
 
 @pytest.mark.parametrize('title',['Combined','成績登記'])
-def test_score_sync_rejects_computed_views_before_google_calls(monkeypatch,title):
+def test_score_sync_rejects_computed_views_before_google_calls(monkeypatch,title,tmp_path,capsys):
+    import json
     import main
+    from sync_fixtures import score_config
+    path = tmp_path / 'config.json'
+    path.write_text(json.dumps(score_config()), encoding='utf-8')
     get=Mock()
     monkeypatch.setattr(main,'get_worksheet',get)
     monkeypatch.setenv('SHEET_TITLE',title)
-    assert main.cli([])==1
+    assert main.cli(['--config', str(path)])==1
+    assert 'computed grade view' in capsys.readouterr().out
     get.assert_not_called()

@@ -2,7 +2,7 @@ import json
 import ast
 
 
-def parse_puzzle_results(val, normalize=True):
+def parse_puzzle_results(val):
     if val is None:
         return {}
     parsed = {}
@@ -20,26 +20,12 @@ def parse_puzzle_results(val, normalize=True):
             except Exception:
                 pass
 
-    if isinstance(parsed, dict) and normalize:
-        normalized = {}
-        for k, v in parsed.items():
-            k_str = str(k).upper()
-            if k_str.startswith("Q"):
-                try:
-                    new_k = str(int(k_str[1:]) - 1)
-                    normalized[new_k] = v
-                except ValueError:
-                    normalized[k] = v
-            else:
-                normalized[k] = v
-        return normalized
-        
     return parsed
 
 
 def is_test_passed(test):
     if isinstance(test, dict):
-        status = test.get("status")
+        status = test.get("status") or test.get("statusCode")
         if status in ("AC", "Accepted", "PASS", "Passed", True):
             return True
         passed = test.get("passed")
